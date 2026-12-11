@@ -40,8 +40,9 @@ If a ticket needs a team file that is missing, say so. Prepare no refund, credit
 2. Run `tabs_context_mcp {"createIfEmpty": true}`. If no browser is connected, ask the owner to run `/chrome` and wait.
 3. Read `config.md`, and `references/local-rules.md` if it exists.
 4. Check whether this skill is up to date: in this folder, run `git fetch` and compare the local main branch with the repo's. If the folder is on another branch, say so and switch back to the main branch on the owner's go; do not pull while it is on another branch. If the local copy is behind, say so in one line and update it with `git pull --ff-only` on the owner's go, then read `SKILL.md` again, because the session is still following the old text. If a tracked file has local changes, say so and handle them under section 10. If the pull fails, say so and carry on. If the folder is not a git checkout or the fetch fails, say so and carry on.
-5. If the owner has not said which tickets to work, ask in one line: their own assigned tickets, a section of a view (with a starting ticket and a direction, or random), or unassigned tickets.
-6. When working a view, open it in a tab (link in `config.md`). The owner scrolls it; you read what they are on (`references/view-order.md`).
+5. Show where the queue stands, in tables: run one check as `references/watcher.md` describes under "What each check does", yourself, without spawning an agent. Show its full table layout even on a first check or when nothing changed, leaving out "Changes since last check" when it is empty. This changes no ticket, but it overwrites the watcher's snapshot.
+6. If the owner has not said which tickets to work, ask in one line, under the tables: their own assigned tickets, a section of a view (with a starting ticket and a direction, or random), or unassigned tickets.
+7. When working a view, open it in a tab (link in `config.md`). The owner scrolls it; you read what they are on (`references/view-order.md`).
 
 ## 2. Which ticket is next, and who it is assigned to
 
@@ -73,7 +74,7 @@ If a ticket needs a team file that is missing, say so. Prepare no refund, credit
 4. **Check the address the reply will go to.** If the requester's address looks mistyped, say so in the hand-off. Correcting the Pylon contact does not change where the reply goes; the address has to be changed in the Pylon composer, by the owner. Do not send that reply through the connector: give the owner the final draft to send from the composer.
 5. **Read the account:** plan per workspace, credits (subscription and top-up), lifetime paid spend, partner-node concurrency, flags, recent jobs.
 6. **Check every relevant source before drafting, without being asked:**
-   - **Stripe**, when the ticket touches billing: charges, refunds, subscription state.
+   - **Stripe**, when the ticket touches billing: charges, refunds, subscription state. Check for earlier refunds to this customer (`GetRefunds` on each charge, and `search_issues` with the requester for past refund tickets), and flag a repeat requester in the hand-off.
    - **Datadog:** logs for this customer, and a sweep across customers and days for the same fault. Report how widespread it is, since when and on which build, including "only this customer".
    - **Linear:** search the symptom or error text, then read the issue. Report the id and status, or "not tracked".
    - **Slack search** (read-only) for earlier discussion.
@@ -120,13 +121,13 @@ Hi <first name>,
 
 Let us know if you need further assistance.
 
-Best regards,\
+Best regards,
 Comfy Support
 ```
 
 1. **Greeting.** "Hi," when there is no usable name. Blank line after it.
 2. **"Let us know if you need further assistance."** closes every customer reply.
-3. **"Comfy Support" sits on the line directly under "Best regards,"**, with no blank line. End the "Best regards," line with a backslash to force the line break; Pylon ignores two trailing spaces.
+3. **"Comfy Support" sits on the line directly under "Best regards,"**, with no blank line. A plain line break is enough: Pylon renders it as two lines. Do not end the line with a backslash or two spaces.
 4. **Reply in the customer's language**, with the closing line and sign-off translated (for example "Cordialement,", "Mit freundlichen Grüßen", "此致，") and the same layout. Give the owner the English gist.
 5. **Concise.** No filler openers.
 6. **No internal tracker ids or incident numbers.** The customer's own ticket number in a duplicate pointer is fine.
@@ -179,3 +180,30 @@ Have one fresh reader re-check the changed lines.
 - a re-check shows a row is out of date (the tracked issue closed or stalled, the product changed): change the row and its re-check note.
 
 A row holds the situation, the answer and what to re-check. It never holds a customer's name, address or ticket number.
+
+## 11. When a tool call fails
+
+These are the failures seen most often in past sessions, with the fix for each. If the same call fails twice after the fix, stop and tell the owner what failed. Do not loop.
+
+**Stripe** (`stripe_api_read`, with `stripe_context` set to the Stripe account id in `config.md` and `livemode` true):
+
+- A path parameter is always named `id`, never `charge`, `customer`, `intent`, `invoice`, `dispute`, `payment_method`, `schedule` or `subscription_exposed_id`. For example: `GetChargesCharge {"id": "ch_…"}`.
+- One subscription: `GetSubscriptionsSubscriptionExposedId {"id": "sub_…"}`. `GetSubscriptionsSubscription` does not exist.
+- Card set-up attempts: `GetSetupIntents {"customer": "cus_…", "expand": ["data.latest_attempt"]}`. `GetSetupAttempts` is not available.
+- Calls that work: `GetCustomersSearch {"query": "email:'…'"}`, then `GetCharges`, `GetInvoices`, `GetPaymentIntents` and `GetSubscriptions {"status": "all"}`, each with `customer`, and `GetRefunds` with `charge` or `payment_intent`.
+- "Needs you to sign in again": ask the owner to run `/mcp` and re-authenticate. Read Stripe in the browser meanwhile.
+
+**Chrome:**
+
+- "Couldn't determine which page" or "not in Claude's tab group": the tab id is stale. Run `tabs_context_mcp` again and use only the ids it returns. Never close tabs and then navigate one of them in the same `browser_batch`.
+- "Browser-internal or unparseable URLs": the tab is still a new tab. Navigate it to the page before running scripts or reading text.
+- "Inspected target navigated or closed", or a script timeout: the page was still loading. Wait, re-read `tabs_context_mcp`, and run the script once more.
+- `get_page_text` returns no text: read the page with `javascript_tool` (`document.body.innerText`) instead.
+- "Connection was lost before its result came back": the action may have happened. Look at the page before repeating anything.
+- "Browser extension is not connected": ask the owner to run `/chrome`, and wait.
+
+**Pylon:**
+
+- `search_issues` takes `assignee` (an id or a name), not `assignee_ids`. `max_messages_per_issue` and `max_message_chars` need `include_messages` true. Filter by ticket number with `query`, not `filter_json`.
+- `send_issue_reply` fails with "All To recipients are suppressed": the customer's address is on Pylon's email suppression list. Do not retry. Tell the owner; removing the suppression is their call.
+- A send or close refused by the permission check: tell the owner and wait for them. Do not retry it.
